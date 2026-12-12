@@ -294,6 +294,7 @@
     save_garment_worn: 'A luxury watch to remove is being worn. Take it off at a wardrobe in the game, save, and try again.',
     save_progress_unknown: 'This save’s story progress can’t be read, so Save Garage can’t tell which missions are still to come. Nothing changed.',
     save_consumables_layout: 'This character’s inventory doesn’t look the way Save Garage expects, so its consumables are left as they are.',
+    save_necklace_layout: 'This save’s inventory or robbery list doesn’t look the way Save Garage expects, so the jewelry fix is left out and the save is unchanged.',
     save_ammo_layout: 'This character’s inventory doesn’t look the way Save Garage expects, so missing ammo is left as it is.',
     save_outfits_layout: 'The saved outfits in this save aren’t laid out the way the game writes them, so Save Garage leaves all of them as they are. The rest of Wardrobe and gear still works.',
     save_slot_unknown: 'An outfit slot holds a record Save Garage doesn’t know, so the Outfit editor can only empty it. Put it back in the Outfit editor, or empty it.',
@@ -22877,15 +22878,33 @@
   // ---- story fixes (engine/storyfixes.py): known story softlocks the save shows, and a switch for the one a save is
   // stuck on. GET /api/completion carries 'storyFixes'; picks go in draftOf(file).completion.storyFixes as {fix key:
   // true}, and change no 100% line. The switch is only shown when the engine reads the save as stuck ('canFix').
-  const SF_HELP = {raulCall: 'Chapter 4, Raul’s Plan: after Heavy Lifting or Photo/Shoot the story list says “Raul will call Lucia”, and the call never comes. Calling Raul goes to voicemail and the Meet Raul marker for Making Gainz never appears.'};
+  const SF_HELP = {raulCall: 'Chapter 4, Raul’s Plan: after Heavy Lifting or Photo/Shoot the story list says “Raul will call Lucia”, and the call never comes. Calling Raul goes to voicemail and the Meet Raul marker for Making Gainz never appears.',
+                   yasmaniNecklace: 'Chapter 3, Yasmani’s Jewelry Jobs: the amethyst necklace from Donovan Banks & Co.’s safe was lost (the character died or was arrested before selling it), the safe doesn’t refill, and Yasmani still wants it, so the job can’t finish. Only use this if you haven’t sold the necklace to Yasmani.',
+                   yasmaniRing: 'Chapter 3, Yasmani’s Jewelry Jobs: the diamond ring from Richardson Jewelry & Diamonds’ safe was lost (the character died or was arrested before selling it), the safe doesn’t refill, and Yasmani still wants it, so the job can’t finish. Only use this if you haven’t sold the ring to Yasmani.',
+                   yasmaniChain: 'Chapter 3, Yasmani’s Jewelry Jobs: the buffalo skull chain from Casa de Empeño’s safe was lost (the character died or was arrested before selling it), the safe doesn’t refill, and Yasmani still wants it, so the job can’t finish. Only use this if you haven’t sold the chain to Yasmani.'};
   const SF_STATE = {stuck: 'This save is stuck here: the story step that makes Raul call is marked finished, but Making Gainz hasn’t started.',
                     armed: 'Not stuck: the story step that makes Raul call is waiting to fire. Play as Lucia for a few minutes.',
                     done: 'Not stuck: Raul has already called in this save.',
                     not_reached: 'This save hasn’t reached this point of the story yet.',
                     no_sign: 'This save doesn’t show the known sign of this bug, so the fix isn’t offered. The call may still come: play as Lucia for a few minutes.',
                     unknown: 'This save can’t tell yet.'};
+  // the three Yasmani jewelry fixes (engine/necklacefix.py): key -> [the piece, the store whose safe it came from]
+  const SF_PIECE = {yasmaniNecklace: ['amethyst necklace', 'Donovan Banks & Co.'], yasmaniRing: ['diamond ring', 'Richardson Jewelry & Diamonds'],
+                    yasmaniChain: ['buffalo skull chain', 'Casa de Empeño']};
+  const sfPieceState = (state, key) => {
+    const [piece, shop] = SF_PIECE[key] || [];
+    return state === 'missing' ? `The ${piece} looks lost: ${shop}’s safe is marked as emptied, and neither Lucia nor Jason is carrying it. The save can’t tell whether you already sold it to Yasmani, so only use this for a piece Yasmani still wants.`
+      : state === 'has_item' ? `Not missing: a character is carrying the ${piece} in this save. Sell it to Yasmani.`
+      : state === 'not_taken' ? `Not offered: ${shop}’s safe isn’t marked as emptied in this save, so the ${piece} may still be in it. Rob the store in the game instead.` : '';
+  };
   const SF_WHAT = {raulCall: 'What it changes: one story-flow step (0x377F9929) moves from the finished list back to the active list, with an activation count of 1 and no results triggered. Nothing else in the save changes: no mission, money, fee, contact or timer.'};
   const SF_AFTER = {raulCall: 'After loading the save: switch to Lucia and walk around for 2 to 3 minutes. Raul should call, then Lucia calls Jason and the Meet Raul marker appears. Keep a copy of the stuck save.'};
+  const SF_ID = {yasmaniNecklace: '0x2CFAB88F', yasmaniRing: '0xD8FA9DB4', yasmaniChain: '0xC1B6E209'};
+  for (const k in SF_PIECE) {
+    const [piece] = SF_PIECE[k];
+    SF_WHAT[k] = `What it changes: one inventory row is added to Lucia’s pocket, the ${piece} (item ${SF_ID[k]}, quantity 1), registered the way the game registers a new item. Nothing else changes: no other row, no mission, safe, robbery record or money. The item’s id was found by comparing game-written saves, not read from the game’s text.`;
+    SF_AFTER[k] = `After loading the save: switch to Lucia, check Yasmani’s Jewelry Jobs, and take the ${piece} to Yasmani’s shop. If the ${piece} shows as carried, sell it before you die or are arrested. Keep a copy of the save without the fix.`;
+  }
   function storyFixes(s) {
     const C = S.comp[s.file].storyFixes;
     if (!C) return '<p class="note">This part of the save can’t be read yet.</p>';
@@ -22894,7 +22913,7 @@
     const card = f => {
       const picked = !!d[f.key], can = !!f.canFix;
       let body = f.state === 'no_sign' && !can ? cp3Problem(esc('This save doesn’t show the known sign of this bug, so the fix isn’t offered.'), esc('The call may still come: play as Lucia for a few minutes.'))
-        : `<span class="${can ? 'note' : 'why'}">${esc(SF_STATE[f.state] || SF_STATE.unknown)}</span>`;
+        : `<span class="${can ? 'note' : 'why'}">${esc((SF_PIECE[f.key] ? sfPieceState(f.state, f.key) : SF_STATE[f.state]) || SF_STATE.unknown)}</span>`;
       if (can) body += (f.photoShoot === false ? `<span class="note">Photo/Shoot isn’t done in this save yet. Guides say Raul calls after it and after Abe’s fee is paid, so finish those first if you can.</span>` : '')
         + `<label class="toggle"><input type="checkbox" role="switch" data-act="sf-pick" data-fix="${esc(f.key)}" ${picked ? 'checked' : ''}><span class="track" aria-hidden="true"></span> Fix this</label>`
         + (SF_WHAT[f.key] ? `<details class="cp3-details"><summary>Show details</summary><p class="note">${esc(SF_WHAT[f.key])}</p></details>` : '')
@@ -22903,7 +22922,7 @@
           <div class="inputs">${body}</div></div>`;
     };
     return `<div class="group"><div class="section-head"><h3>Story fixes</h3>${riskTag('experimental')}
-        <p><span>Repair a known story softlock in the save. A fix is only offered when this save shows the sign of that bug.</span> <span>Experimental: reported working on a PS5 by players, not tested on our own PS5 yet. The fix was shared on r/RockstarSupport.</span></p></div>
+        <p><span>Repair a known story softlock in the save. A fix is only offered when this save shows the sign of that bug.</span> <span>Experimental: the Raul fix was reported working on a PS5 by players, not tested on our own PS5 yet, and shared on r/RockstarSupport. The three Yasmani jewelry fixes (necklace, ring, chain) haven’t been loaded on a console yet, and each is only for a piece Yasmani still wants.</span></p></div>
         <div class="fields">${(C.fixes || []).map(card).join('')}</div></div>`;
   }
 
@@ -25815,6 +25834,7 @@
     ['Missed events', [W_EDIT, W_COMP], '1010 grotti collab re-offer side event missed missables', {tab: 'completion', find: 'Missed events'}],
     ['Record optional tasks as done', [W_EDIT, W_COMP], 'optional tasks side missions', {tab: 'completion', find: 'Record optional tasks as done'}],
     ['Story fixes', [W_EDIT, W_COMP], 'story stuck raul mission fix', {tab: 'completion', find: 'Story fixes'}],
+    ['Yasmani missing jewelry', [W_EDIT, W_COMP, 'Story fixes'], 'yasmani jewelry jobs missing lost amethyst necklace diamond ring buffalo skull chain donovan banks richardson casa de empeno pawn safe stuck softlock', {tab: 'completion', find: 'Story fixes'}],
     ['Gang hideout watches', [W_EDIT, W_COMP], 'hideout watches gang not counted', {tab: 'completion', find: 'Gang hideout watches'}],
     ['Mod shop intros', [W_EDIT, W_COMP], 'mod shop intro tutorial first visit customs seen', {tab: 'completion', find: 'Mod shop intros'}],
     ['Heist prep', [W_EDIT, W_COMP], 'heist board cell towers hidden charges cartel bank airport finale timer monty missing link interrogation intel lockboxes vault story fix', {tab: 'completion', find: 'Heist prep'}],
@@ -25854,6 +25874,7 @@
     ['Money I added can’t be spent', 'Make the bank money spendable, or fix the BuckMe limit.', {tab: 'money', find: 'Bank account'}],
     ['A gang hideout won’t complete', 'Remove the hideout watches it still waits for.', {tab: 'completion', find: 'Gang hideout watches'}],
     ['A story mission won’t start or call', 'Story fixes set what the game waits for.', {tab: 'completion', find: 'Story fixes'}],
+    ['Yasmani missing jewelry', 'Yasmani’s jewelry job is stuck because a piece was lost (the amethyst necklace, the diamond ring or the buffalo skull chain): put it back in Lucia’s pocket.', {tab: 'completion', find: 'Story fixes'}],
     ['I missed a side event', 'Missed events offers some of them again.', {tab: 'completion', find: 'Missed events'}],
     ['A finished race or range still shows on the map', 'Apply the line again to write the map medals too.', {tab: 'completion', find: 'Activities'}],
     ['A car has a tracker or a red tag', 'Unlock tracker removal, or take a car’s tag off.', {tab: 'garage', ga: 'mine', find: 'Tracker removal'}],

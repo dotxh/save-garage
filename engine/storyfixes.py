@@ -60,6 +60,7 @@ r/RockstarSupport.
 import json
 
 import featurelib as fl
+import necklacefix
 import socialposts
 
 FEATURE = 'storyFixes'
@@ -190,6 +191,7 @@ def read(b):
                       'heavyLifting': None if records is None else f['after'] in records,
                       'photoShoot': None if records is None else PHOTO_SHOOT in records,
                       'makingGainz': None if records is None else f['until'] in records})
+    fixes.extend(necklacefix.read_fixes(b))                  # the three Yasmani jewelry fixes: inventory fixes, not flow steps
     return {'feature': FEATURE, 'fixes': fixes, 'risk': 'experimental', 'chapter': list(ch) if ch else None}
 
 
@@ -233,17 +235,23 @@ def apply(b, choice):
     choice = choice or {}
     if not isinstance(choice, dict):
         raise fl.FeatureError('bad_request')
-    wanted = []
+    wanted, item_keys = [], []
     for key, val in choice.items():
         if not val:
             continue
         if val is not True:
             raise fl.FeatureError('bad_request')
+        if key in necklacefix.BY_KEY:                        # an inventory fix: applied by necklacefix.py, below
+            item_keys.append(key)
+            continue
         if key not in BY_KEY:
             raise fl.FeatureError('unknown_fix')
         wanted.append(BY_KEY[key])
+    item_log = []
+    if item_keys:
+        b, item_log = necklacefix.apply(b, item_keys)
     if not wanted:
-        return b, []
+        return b, item_log
     s = fl.Save(b)
     before = s.text(SEC)
     ch = socialposts.chapter(s)
@@ -291,7 +299,7 @@ def apply(b, choice):
                     'flowId': fl.hexid(fix['flow']), 'from': 'FlowNode', 'to': 'FlowCommand',
                     'activationCount': fix['activationCount'], 'triggeredResults': fix['triggeredResults']})
     if not log:
-        return b, []
+        return b, item_log
     # every byte of the section outside the two lists is unchanged, and the parsed section equals the original with
     # only the two lists differing
     c0, n0, _ = _spans(before)
@@ -320,4 +328,4 @@ def apply(b, choice):
                 raise fl.FeatureError('verify_failed')
         elif x != y:
             raise fl.FeatureError('verify_failed')
-    return out, log
+    return out, item_log + log
